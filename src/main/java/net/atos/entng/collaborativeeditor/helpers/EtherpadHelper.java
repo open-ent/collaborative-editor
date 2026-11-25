@@ -278,6 +278,12 @@ public class EtherpadHelper extends MongoDbControllerHelper {
                                 final JsonObject object = event.right().getValue();
                                 final String domain = getAuthDomain(request);
                                 final EPLiteClient client = clientByDomain.get(domain);
+                                if (client == null) {
+                                    Renders.renderError(request, new JsonObject().put("error", "no.pad.client"));
+                                    return;
+                                }
+                                final String userName = user.getUsername();
+                                final String language = Utils.getOrElse(I18n.acceptLanguage(request), "fr", false);
                                 // Create author if he doesn't exists
                                 client.createAuthorIfNotExistsFor(user.getLogin(), new Handler<JsonObject>() {
                                     @Override
@@ -294,11 +300,20 @@ public class EtherpadHelper extends MongoDbControllerHelper {
                                                     if ("ok".equals(event.getString("status"))) {
                                                         final String session = event.getString("sessionID");
                                                         request.response().putHeader("Set-Cookie", "sessionID=" + session + ";max-age=" + 2 * 360 * 1000 + ";path=/;domain=" + domain);
-                                                        object.put("url", client.getPadUrl() + "/p/" + object.getString("epName"));
+                                                        final String epName = object.getString("epName");
+                                                        object.put("url", padUrl(client, epName, userName, language));
                                                         object.remove("epGroupID");
                                                         object.remove("epName");
-
-                                                        Renders.renderJson(request, object, 200);
+                                                        // URL en lecture seule, comme dans /list/all : l'IHM React ouvre le pad par
+                                                        // cette seule route (session + adresses) au lieu de recharger toute la liste.
+                                                        client.getReadOnlyID(epName, readOnly -> {
+                                                            if ("ok".equals(readOnly.getString("status"))) {
+                                                                object.put("readOnlyUrl", padUrl(client, readOnly.getString("readOnlyID"), userName, language));
+                                                            } else {
+                                                                log.error("[Collaborative Editor] readOnlyID indisponible pour " + epName + " : " + readOnly.getString("message"));
+                                                            }
+                                                            Renders.renderJson(request, object, 200);
+                                                        });
                                                     } else {
                                                         Renders.renderError(request, event);
                                                     }
@@ -551,6 +566,21 @@ public class EtherpadHelper extends MongoDbControllerHelper {
                 Renders.unauthorized(request);
             }
         });
+    }
+
+    /**
+     * Adresse d'un pad (id d'écriture ou de lecture seule), avec le nom affiché de l'usager et sa langue,
+     * encodée comme dans {@link #list(HttpServerRequest)}.
+     */
+    private static String padUrl(final EPLiteClient client, final String padId, final String userName, final String language) {
+        final String raw = client.getPadUrl() + "/p/" + padId + "?userName=" + userName + "&lang=" + language;
+        try {
+            final URL url = new URL(raw);
+            return new URI(url.getProtocol(), url.getUserInfo(), url.getHost(), url.getPort(), url.getPath(), url.getQuery(), url.getRef()).toASCIIString();
+        } catch (MalformedURLException | URISyntaxException e) {
+            log.error("Can't generate etherpad-lite url", e);
+            return client.getPadUrl() + "/p/" + padId;
+        }
     }
 
     private static String getAuthDomain(final String host) {

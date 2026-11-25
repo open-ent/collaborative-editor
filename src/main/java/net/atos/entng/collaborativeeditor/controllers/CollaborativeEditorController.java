@@ -53,6 +53,9 @@ import java.util.function.Function;
  */
 public class CollaborativeEditorController extends MongoDbControllerHelper {
 
+    /** Vue générée par Vite (frontend/dist/index.html), copiée par build.sh / le CI. */
+    private static final String REACT_VIEW = "collaborativeeditor-react.html";
+
     private final EtherpadHelper etherpadHelper;
     private final EventHelper eventHelper;
 
@@ -93,6 +96,13 @@ public class CollaborativeEditorController extends MongoDbControllerHelper {
         // Create event "access to application Collaborative Editor" and store it, for module "statistics"
         eventHelper.onAccess(request);
 
+        // IHM React (frontend/) par défaut : liste via l'explorateur embarqué et pad sur /id/:id.
+        if (useReactUi(request)) {
+            renderView(request, new JsonObject(), REACT_VIEW, null);
+            return;
+        }
+
+        // IHM historique (AngularJS + explorateur du springboard)
         // Get the view parameter from the request
         final String view = request.params().get("view");
         // Get the use-explorer-ui configuration from the config
@@ -113,6 +123,30 @@ public class CollaborativeEditorController extends MongoDbControllerHelper {
             // use old ui by default for routing
             renderView(request);
         }
+    }
+
+    /**
+     * Ouverture d'un pad dans l'IHM React. Les droits sont contrôlés par l'API (GET /:id) appelée par la page.
+     */
+    @Get("/id/:id")
+    @SecuredAction(value = "", type = ActionType.AUTHENTICATED)
+    public void viewById(HttpServerRequest request) {
+        if (useReactUi(request)) {
+            renderView(request, new JsonObject(), REACT_VIEW, null);
+        } else {
+            redirect(request, "/collaborativeeditor#/view/" + request.params().get("id"));
+        }
+    }
+
+    /**
+     * IHM servie : {@code ?ui=react|angular} (dérogation ponctuelle) prime sur la conf {@code frontend-ui}
+     * (défaut react). Les liens anciens {@code #/view/:id} sont redirigés côté client par l'IHM React.
+     */
+    private boolean useReactUi(HttpServerRequest request) {
+        final String ui = request.params().get("ui");
+        if ("angular".equals(ui)) return false;
+        if ("react".equals(ui)) return true;
+        return !"angular".equals(this.config.getString("frontend-ui", "react"));
     }
 
     @Override
@@ -207,7 +241,7 @@ public class CollaborativeEditorController extends MongoDbControllerHelper {
                     JsonObject params = new JsonObject();
                     params.put("uri", "/userbook/annuaire#" + user.getUserId() + "#" + user.getType());
                     params.put("username", user.getUsername());
-                    params.put("collaborativeeditorUri", "/collaborativeeditor#/view/" + id);
+                    params.put("collaborativeeditorUri", "/collaborativeeditor/id/" + id);
                     params.put("resourceUri", params.getString("collaborativeeditorUri"));
 
                     JsonObject pushNotif = new JsonObject()
@@ -251,7 +285,7 @@ public class CollaborativeEditorController extends MongoDbControllerHelper {
                     JsonObject params = new JsonObject();
                     params.put("uri", "/userbook/annuaire#" + user.getUserId() + "#" + user.getType());
                     params.put("username", user.getUsername());
-                    params.put("collaborativeeditorUri", "/collaborativeeditor#/view/" + id);
+                    params.put("collaborativeeditorUri", "/collaborativeeditor/id/" + id);
                     params.put("resourceUri", params.getString("collaborativeeditorUri"));
 
                     JsonObject pushNotif = new JsonObject()

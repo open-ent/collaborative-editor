@@ -25,7 +25,7 @@ permissions:
 
 jobs:
   frontend:
-    name: Build Frontend (Gulp)
+    name: Build Frontend (Gulp + React)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
@@ -38,6 +38,45 @@ jobs:
             --user root \
             node:26-alpine \
             sh -c "npm install --legacy-peer-deps && node_modules/gulp/bin/gulp.js build"
+
+      # IHM React (sous-projet Vite frontend/) servie par défaut sur /collaborativeeditor et
+      # /collaborativeeditor/id/:id. Paquets privés @open-ent -> OPENENT_PACKAGES_TOKEN
+      # (frontend/.npmrc). Sans cette étape le jar n'a pas la vue collaborativeeditor-react.html
+      # et GET /collaborativeeditor répond 500.
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+
+      - uses: pnpm/action-setup@v6
+        with:
+          package_json_file: frontend/package.json
+
+      - name: Build frontend React (sous-projet Vite frontend/)
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.OPENENT_PACKAGES_TOKEN }}
+        run: |
+          # Le build gulp tourne en root dans docker : rendre la main au runner.
+          sudo chown -R "$(id -u):$(id -g)" src/main/resources
+          cd frontend
+          # @open-ent/* publiés sur un tag MOBILE : le lock fige une URL de tarball que GitHub
+          # Packages rejette en 409 après republication. On re-résout ces paquets.
+          node scripts/refresh-open-ent-lock.mjs
+          pnpm install --no-frozen-lockfile
+          pnpm test
+          pnpm build
+          mkdir -p ../src/main/resources/public ../src/main/resources/view
+          cp -r dist/public/. ../src/main/resources/public/
+          # Vue GÉNÉRÉE par Vite (noms empreintés) : copiée APRÈS l'étape view-src -> view de gulp.
+          cp dist/index.html ../src/main/resources/view/collaborativeeditor-react.html
+
+      - name: Verify build outputs
+        run: |
+          test -f src/main/resources/view/collaborativeeditor.html        || { echo "::error::view/collaborativeeditor.html missing"; exit 1; }
+          test -f src/main/resources/view/collaborativeeditor-react.html  || { echo "::error::view/collaborativeeditor-react.html missing"; exit 1; }
+          test -f src/main/resources/public/js/behaviours.js              || { echo "::error::public/js/behaviours.js missing"; exit 1; }
+          ENTRY=$(grep -o 'index-[A-Za-z0-9_-]*\.js' src/main/resources/view/collaborativeeditor-react.html | head -1)
+          test -n "$ENTRY" || { echo "::error::la vue React ne référence aucun index-<hash>.js"; exit 1; }
+          test -f "src/main/resources/public/$ENTRY" || { echo "::error::public/$ENTRY (React frontend/) missing"; exit 1; }
 
       - name: Upload frontend assets
         uses: actions/upload-artifact@v7

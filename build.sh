@@ -104,6 +104,23 @@ buildNode () {
   fi
 }
 
+buildReactFrontend () {
+  # IHM React (sous-projet frontend/), construite sur l'hôte comme en CI : le conteneur node
+  # n'a pas NODE_AUTH_TOKEN pour les paquets @open-ent. Ses fichiers portent une empreinte de
+  # contenu et la vue est GÉNÉRÉE par Vite : elle se copie APRÈS l'étape view-src -> view (gulp).
+  if [ ! -d ./frontend ] ; then return 0 ; fi
+  echo "Building React frontend (frontend/)..."
+  ( cd frontend \
+    && node scripts/refresh-open-ent-lock.mjs \
+    && pnpm install --no-frozen-lockfile \
+    && pnpm build ) || exit 1
+  mkdir -p ./src/main/resources/public ./src/main/resources/view
+  # Sans purge, chaque build s'ajoute aux précédents dans le jar.
+  find ./src/main/resources/public -maxdepth 1 -type f -delete
+  cp -r ./frontend/dist/public/. ./src/main/resources/public/
+  cp ./frontend/dist/index.html ./src/main/resources/view/collaborativeeditor-react.html
+}
+
 publish() {
   version=`docker compose run --rm maven mvn $MVN_OPTS help:evaluate -Dexpression=project.version -q -DforceStdout`
   level=`echo $version | cut -d'-' -f3`
@@ -129,10 +146,13 @@ do
       clean
       ;;
     buildNode)
-      buildNode
+      buildNode && buildReactFrontend
+      ;;
+    buildReactFrontend)
+      buildReactFrontend
       ;;
     install)
-      buildNode && install
+      buildNode && buildReactFrontend && install
       ;;
     test)
       test

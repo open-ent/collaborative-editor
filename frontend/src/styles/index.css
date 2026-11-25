@@ -1,0 +1,23 @@
+body {
+  min-width: inherit;
+  width: auto;
+}
+
+#root {
+  height: 100%;
+}
+
+/* Page d'un pad : en-tête de l'application puis Etherpad sur toute la hauteur restante. */
+.pad-page {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+}
+
+.pad-frame {
+  flex: 1 1 auto;
+  width: 100%;
+  min-height: 0;
+  border: 0;
+  display: block;
+}

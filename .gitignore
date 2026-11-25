@@ -41,3 +41,5 @@ src/main/resources/public/js/behaviours.js
 .env
 dependency-reduced-pom.xml
 edifice
+# Sorties du build React (frontend/), copiées à plat dans public/ par build.sh
+/src/main/resources/public/*.*
